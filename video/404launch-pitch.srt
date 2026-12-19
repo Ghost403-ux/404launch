@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:13,700
+A token launch on Flap is a sniper race. Whoever lands in the first block buys the bonding curve cheapest, and every presale order is public before it fills. 404Launch fixes the launch itself.
+
+2
+00:00:13,700 --> 00:00:26,500
+First, commit. Your amount and salt stay on your device. Only a SHA-256 hash goes on chain, so nobody can copy your order, front-run it, or size against it.
+
+3
+00:00:26,500 --> 00:00:38,000
+Whitelist eligibility works the same way. Only a Merkle root is public. You prove membership with a short proof path, and the invite list itself is never published.
+
+4
+00:00:38,000 --> 00:00:51,400
+Then everyone reveals, and the batch allocates at one uniform clearing price. Per-wallet caps trim the whales, small wallets fill first, and unfilled BNB is refunded exactly. Order buys nothing.
+
+5
+00:00:51,400 --> 00:01:03,500
+The raise then launches through Flap Pool Launch. The pool is seeded, the LP is burned, in one transaction. Team tokens vest on a public schedule through the Flap Token Locker.
+
+6
+00:01:03,500 --> 00:01:16,900
+This demo is a dry run. Twelve of twelve tests pass, Flap contracts are verified on BNB Chain, and the curve math matches the docs. Mainnet waits for a Flap-audited factory. Thank you.

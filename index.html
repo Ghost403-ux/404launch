@@ -1,0 +1,148 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>404Launch — Fair, Private Token Launches on Flap (BNB Chain)</title>
+<style>
+body{font-family:system-ui;background:#0b0f14;color:#e8eef4;margin:0;padding:24px;max-width:920px;margin:auto}
+h1{font-size:44px;margin:8px 0}.gold{color:#f0b90b}.card{background:#131a22;border:1px solid #33475c;border-radius:16px;padding:18px;margin:14px 0}
+input,button,select{font-size:16px;padding:11px;border-radius:10px;border:1px solid #33475c;background:#0b0f14;color:#e8eef4;box-sizing:border-box}
+input,select{width:100%}button{background:#f0b90b;color:#111;font-weight:700;cursor:pointer;margin-top:10px;width:100%}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b0f14;padding:14px;border-radius:10px;overflow:auto;font-size:13px}
+.warn{color:#ffd76a}small{color:#9fb3c8}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}label{font-size:13px;color:#9fb3c8}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid #22303f;text-align:right}
+td:first-child,th:first-child{text-align:left}.bar{height:12px;background:#22303f;border-radius:6px;overflow:hidden}
+.bar>i{display:block;height:100%;background:#f0b90b}canvas{width:100%;background:#0b0f14;border-radius:10px}
+</style></head><body>
+<div class="gold">BNB PRIVACY HACKATHON · FLAP TRACK — PRIVACY-POWERED TOKEN LAUNCHES ($5,000)</div>
+<h1>404Launch</h1>
+<p>Token launches on <b>Flap</b> are a sniper race: whoever lands in the first block buys the bonding curve cheapest, and every presale order is public before it fills. <b>404Launch</b> wraps a Flap launch in a <b>commit–reveal batch</b>: amounts stay hashed until reveal, whitelist membership is proven with a Merkle proof (the list itself is never published), everyone fills at <b>one uniform clearing price</b> with per-wallet caps, and team tokens vest on a public schedule. Order in the block stops mattering.</p>
+<p class="warn">Dry-run simulator: no wallet, no token deploy, no BNB moves. Pool Launch mainnet needs a Flap-audited Launcher Factory — see the gate below.</p>
+
+<div class="card"><h3>1 · Commit (only the hash is public)</h3>
+<div class="grid">
+<div><label>Wallet (demo label)</label><input id="wallet" value="0xAlice"></div>
+<div><label>Commit amount (BNB) — stays private</label><input id="amount" type="number" step="0.01" value="0.25"></div>
+</div>
+<button id="commitBtn">Generate salt + commitment hash</button>
+<pre id="commitOut">Press the button. On-chain, only the SHA-256 hash below would be visible.</pre>
+<button id="revealBtn" disabled>Reveal + verify against commitment</button>
+<pre id="revealOut"></pre></div>
+
+<div class="card"><h3>2 · Fair allocation simulator (uniform price, capped, order-independent)</h3>
+<div class="grid">
+<div><label>Participants</label><input id="n" type="range" min="5" max="200" value="60"><small id="nVal"></small></div>
+<div><label>Whale share of commits (%)</label><input id="whale" type="range" min="0" max="80" value="25"><small id="whaleVal"></small></div>
+<div><label>Raise target (BNB)</label><input id="target" type="number" step="0.5" value="8"></div>
+<div><label>Per-wallet cap (BNB)</label><input id="cap" type="number" step="0.05" value="0.5"></div>
+<div><label>Token pool for presale (of 1B supply)</label><input id="pool" type="number" step="10000000" value="500000000"></div>
+<div><label>BNB price (USD, for Pool Launch floors)</label><input id="bnbUsd" type="number" step="10" value="600"></div>
+</div>
+<button id="allocBtn">Run batch allocation</button>
+<div id="allocOut"></div></div>
+
+<div class="card"><h3>3 · Why batching beats the curve race</h3>
+<canvas id="curve" width="860" height="260"></canvas>
+<pre id="sniperOut"></pre></div>
+
+<div class="card"><h3>4 · Private whitelist (Merkle) + vesting transparency</h3>
+<button id="wlBtn">Prove 0xAlice is whitelisted — without publishing the list</button>
+<pre id="wlOut"></pre>
+<div id="vestOut"></div></div>
+
+<div class="card"><h3>5 · Launch plan + honest gate</h3>
+<div class="grid">
+<div><label>Route</label><select id="route"><option value="pool-launch">Pool Launch (Launcher presale → DEX pool, LP burned)</option><option value="bonding-curve">Bonding curve (Portal.newTokenV6 → DEX at 80% sold)</option></select></div>
+<div><label>Launcher Factory audited+enabled by Flap?</label><select id="audited"><option value="no">No (current honest state)</option><option value="yes">Yes (hypothetical)</option></select></div>
+</div>
+<button id="planBtn">Build launch plan (dry-run)</button>
+<pre id="planOut"></pre></div>
+
+<div class="card"><h3>Verified Flap contracts (BNB Chain, chainId 56)</h3><pre id="contracts"></pre>
+<small>From the official Flap registry/docs, code-checked on BSC mainnet 20 Dec 2026. Curve model: (x+h)(y+r)=K, r=6.14, h=107,036,752, 1% fee modelled as taken from BNB input; production must read r/h/k via Portal.getTokenV8Safe.</small></div>
+
+<script type="module">
+import { CONTRACTS, commitment, verifyReveal, randomSalt, allocate, sniperAdvantage,
+  curvePrice, graduationReserveBnb, merkleProof, verifyMerkleProof, vestingTable,
+  buildLaunchPlan } from "./lib.mjs";
+const $ = (id) => document.getElementById(id);
+$("contracts").textContent = Object.entries(CONTRACTS).map(([k,v])=>k+"  "+v).join("\n");
+
+let pending = null;
+$("commitBtn").onclick = async () => {
+  pending = { launchId:"demo-launch", wallet:$("wallet").value, amountBnb:Number($("amount").value), salt:randomSalt() };
+  pending.hash = await commitment(pending);
+  $("commitOut").textContent = "PUBLIC (on-chain):  commitment = " + pending.hash +
+    "\nPRIVATE (your device): wallet=" + pending.wallet + " amount=" + pending.amountBnb + " BNB salt=" + pending.salt;
+  $("revealBtn").disabled = false; $("revealOut").textContent = "";
+};
+$("revealBtn").onclick = async () => {
+  const ok = await verifyReveal({ ...pending, expected: pending.hash });
+  const tampered = await verifyReveal({ ...pending, amountBnb: pending.amountBnb*10, expected: pending.hash });
+  $("revealOut").textContent = "Reveal " + pending.amountBnb + " BNB -> verified: " + ok +
+    "\nTampered reveal " + (pending.amountBnb*10) + " BNB -> verified: " + tampered + " (rejected)";
+};
+
+// deterministic pseudo-random commits so the demo is reproducible
+function seededCommits(n, whalePct) {
+  let s = 404; const rnd = () => (s = (s*1103515245+12345)%2147483648) / 2147483648;
+  return Array.from({length:n}, (_,i) => ({
+    wallet: "0xW" + String(i).padStart(3,"0"),
+    amountBnb: Math.round((rnd()*100 < whalePct ? 1+rnd()*4 : 0.02+rnd()*0.28)*1000)/1000,
+  }));
+}
+function syncLabels(){ $("nVal").textContent = $("n").value+" wallets"; $("whaleVal").textContent = $("whale").value+"% whales (1–5 BNB), rest 0.02–0.30 BNB"; }
+$("n").oninput = $("whale").oninput = syncLabels; syncLabels();
+
+$("allocBtn").onclick = () => {
+  const commits = seededCommits(Number($("n").value), Number($("whale").value));
+  const r = allocate({ commits, raiseTargetBnb:Number($("target").value),
+    tokenPool:Number($("pool").value), capBnb:Number($("cap").value) });
+  const filled = r.rows.filter(x=>x.acceptedBnb>0).length;
+  const full = r.rows.filter(x=>x.refundBnb===0).length;
+  $("allocOut").innerHTML =
+    `<p>Demand <b>${r.demandBnb} BNB</b> (${r.oversubscribedX}× target) → accepted <b>${r.acceptedBnb} BNB</b>, refunded ${r.refundBnb} BNB.<br>
+     Uniform clearing price: <b>${r.clearingPriceBnb.toExponential(3)} BNB/token</b> — identical for first and last revealer.<br>
+     ${filled}/${r.rows.length} wallets filled, ${full} filled 100%. Whales trimmed by the cap; small wallets fill first.</p>
+     <div class="bar"><i style="width:${Math.min(100, r.acceptedBnb/Number($("target").value)*100)}%"></i></div>
+     <table><tr><th>wallet</th><th>committed</th><th>accepted</th><th>refund</th><th>tokens</th></tr>` +
+     r.rows.slice(0,10).map(x=>`<tr><td>${x.wallet}</td><td>${x.committedBnb}</td><td>${x.acceptedBnb}</td><td>${x.refundBnb}</td><td>${x.tokens.toLocaleString()}</td></tr>`).join("") +
+     `</table><small>Top 10 by accepted. Shuffle the commit order and re-run: allocations do not change (unit-tested).</small>`;
+};
+
+// curve chart + sniper math
+(function(){
+  const c = $("curve").getContext("2d"); c.strokeStyle="#f0b90b"; c.lineWidth=3; c.beginPath();
+  const p0 = curvePrice({sold:0}), p1 = curvePrice({sold:800_000_000});
+  for (let i=0;i<=100;i++){ const sold=i/100*800_000_000;
+    const x=20+i/100*820, y=240-(curvePrice({sold})-p0)/(p1-p0)*210;
+    i?c.lineTo(x,y):c.moveTo(x,y); }
+  c.stroke(); c.fillStyle="#9fb3c8"; c.font="14px system-ui";
+  c.fillText("Flap bonding-curve price vs tokens sold (0 → 800M graduation)",20,22);
+  const s = sniperAdvantage({buyers:20, bnbEach:0.5});
+  $("sniperOut").textContent =
+    `Sequential curve buys, 20 × 0.5 BNB: first buyer gets ${s.firstTokens.toLocaleString()} tokens, ` +
+    `last gets ${s.lastTokens.toLocaleString()} — a ${s.firstVsLastPct}% sniper advantage for landing first.\n` +
+    `404Launch batch: everyone pays the same clearing price, so that advantage is exactly 0%.\n` +
+    `Graduation check: reserve at 800M sold = ${graduationReserveBnb().toFixed(2)} BNB (docs: ~16 BNB).`;
+})();
+
+$("wlBtn").onclick = async () => {
+  const wl = ["0xAlice","0xBob","0xCarol","0xDave","0xErin","0xFrank","0xGrace","0xHeidi"];
+  const { root, proof } = await merkleProof(wl, "0xAlice");
+  const ok = await verifyMerkleProof({ wallet:"0xAlice", proof, root });
+  const bad = await verifyMerkleProof({ wallet:"0xMallory", proof, root });
+  $("wlOut").textContent = "PUBLIC root: " + root + "\n0xAlice proof ("+proof.length+" hashes) verifies: " + ok +
+    "\n0xMallory with same proof verifies: " + bad + "\nThe other 7 invitees are never revealed.";
+  const t = vestingTable({ totalTokens:100_000_000, cliffDays:90, vestDays:365 });
+  $("vestOut").innerHTML = "<p><b>Team vesting (100M tokens, 90d cliff, 365d linear)</b> — schedule public, identities private:</p>" +
+    "<table><tr><th>day</th><th>unlocked</th><th>%</th></tr>" +
+    t.map(x=>`<tr><td>${x.day}</td><td>${x.unlocked.toLocaleString()}</td><td>${x.pct}%</td></tr>`).join("") + "</table>";
+};
+
+$("planBtn").onclick = () => {
+  const plan = buildLaunchPlan({ route:$("route").value, raiseTargetBnb:Number($("target").value),
+    bnbUsd:Number($("bnbUsd").value), capBnb:Number($("cap").value),
+    factoryAudited:$("audited").value==="yes" });
+  $("planOut").textContent = JSON.stringify(plan, null, 2);
+};
+$("allocBtn").click();
+</script></body></html>
